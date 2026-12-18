@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101719">
+  <title>Auggie IDE</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <button id="toggle-sidebar" class="icon-button mobile-menu" title="Toggle navigation" aria-label="Toggle navigation">☰</button>
+    <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>Auggie<span class="brand-ide"> IDE</span></span></div>
+    <div class="top-workspace"><span class="icon" aria-hidden="true">◇</span><span id="top-project">Workspace</span><span class="top-divider"></span><span id="top-branch" class="muted">Local</span></div>
+    <div class="top-actions">
+      <button id="quick-open" class="top-button" title="Find a file (Ctrl+P)"><span class="icon">⌕</span><span>Find file</span><kbd>Ctrl P</kbd></button>
+      <button id="toggle-workbench" class="icon-button" title="Toggle workbench" aria-label="Toggle workbench">◫</button>
+      <button id="toggle-theme" class="icon-button" title="Switch theme" aria-label="Switch theme">☼</button>
+      <button id="connection" class="connection"><span class="dot"></span><span id="connection-text">Connect Auggie</span></button>
+    </div>
+  </header>
+  <main class="layout" id="layout">
+    <aside class="sidebar">
+      <div class="side-top">
+        <button class="primary new-session" id="new-session"><span class="plus">+</span> New session <span class="shortcut">Ctrl N</span></button>
+        <div class="section-heading"><span>WORKSPACES</span><button class="icon-button small" id="open-workspace" title="Open workspace" aria-label="Open workspace">+</button></div>
+        <nav id="workspaces" class="workspaces" aria-label="Workspaces"></nav>
+        <div class="section-heading sessions-heading"><span>SESSIONS</span><button class="icon-button small" id="session-search-toggle" title="Search sessions" aria-label="Search sessions">⌕</button></div>
+        <input id="session-search" class="side-search" placeholder="Find a session…" hidden>
+        <nav id="sessions" class="sessions" aria-label="Sessions"></nav>
+      </div>
+      <div class="side-bottom">
+        <button id="settings" class="side-item"><span class="side-icon">⚙</span> Settings <span class="right">⌘</span></button>
+        <div class="local-status"><span class="local-dot"></span> Local environment <span>v1.0</span></div>
+      </div>
+    </aside>
+    <section class="conversation">
+      <div class="panel-heading chat-heading">
+        <div class="heading-main"><div class="eyebrow">AGENT SESSION</div><h1 id="session-title">New session</h1></div>
+        <div class="heading-actions"><button id="rename-session" class="icon-button" title="Rename session" aria-label="Rename session">✎</button><button id="export-session" class="icon-button" title="Export conversation" aria-label="Export conversation">⇩</button><button id="delete-session" class="icon-button" title="Remove session" aria-label="Remove session">⋯</button></div>
+      </div>
+      <div id="chat-scroll" class="chat-scroll">
+        <div id="chat" class="chat-content"></div>
+      </div>
+      <div id="plan" class="plan" hidden></div>
+      <div id="permissions" class="permissions"></div>
+      <div class="composer-area">
+        <form id="prompt-form" class="composer">
+          <div id="attachments" class="attachments"></div>
+          <textarea id="prompt" rows="3" placeholder="Ask Auggie to explore, build, or debug…" aria-label="Prompt"></textarea>
+          <div class="composer-tools">
+            <button type="button" id="attach" class="icon-button" title="Add workspace file" aria-label="Add workspace file">⊕</button>
+            <div id="config-options" class="config-options"></div>
+            <span class="spacer"></span>
+            <button type="button" id="stop-agent" class="stop-button" hidden>■ <span>Stop</span></button>
+            <button type="submit" id="send" class="send-button" title="Send message (Ctrl+Enter)" aria-label="Send message">↑</button>
+          </div>
+        </form>
+        <div class="composer-footer"><span><span class="tiny-dot"></span> <span id="composer-status">Local workspace</span></span><span>Enter to send · Shift+Enter for a new line</span></div>
+      </div>
+    </section>
+    <div class="splitter" id="splitter" title="Drag to resize"></div>
+    <section class="workbench" id="workbench">
+      <div class="panel-heading workbench-heading">
+        <div class="heading-main"><div class="eyebrow">WORKBENCH</div><h2>Workspace</h2></div>
+        <div class="heading-actions"><button id="refresh-workspace" class="icon-button" title="Refresh files and Git changes" aria-label="Refresh files and Git changes">↻</button><button id="workbench-close" class="icon-button" title="Hide workbench" aria-label="Hide workbench">×</button></div>
+      </div>
+      <nav class="workbench-tabs" aria-label="Workbench">
+        <button data-panel="files" class="active"><span>▤</span> Files</button>
+        <button data-panel="search"><span>⌕</span> Search</button>
+        <button data-panel="changes"><span>⑂</span> Changes <span id="change-count" class="count" hidden>0</span></button>
+      </nav>
+      <div class="workspace-body">
+        <aside class="explorer">
+          <div id="file-panel" class="explorer-panel">
+            <div class="explorer-toolbar"><span id="explorer-root">PROJECT</span><div><button class="icon-button small" id="new-file" title="New file" aria-label="New file">＋</button><button class="icon-button small" id="new-folder" title="New folder" aria-label="New folder">▣</button></div></div>
+            <div class="tree" id="file-tree"></div>
+          </div>
+          <div id="search-panel" class="explorer-panel" hidden>
+            <form id="search-form" class="search-form"><input id="search-query" placeholder="Search workspace" aria-label="Search workspace"><select id="search-mode" aria-label="Search mode"><option value="content">Contents</option><option value="files">File names</option></select><button type="submit" class="secondary">Search</button></form>
+            <div id="search-results" class="search-results"></div>
+          </div>
+          <div id="changes-panel" class="explorer-panel" hidden>
+            <div id="git-changes" class="git-changes"></div>
+            <form id="commit-form" class="commit-form" hidden><input id="commit-message" placeholder="Commit message" aria-label="Commit message"><button class="secondary" type="submit">Commit staged</button></form>
+          </div>
+        </aside>
+        <div class="editor-container">
+          <div id="editor-tabs" class="editor-tabs" aria-label="Open files"></div>
+          <div id="editor-empty" class="editor-empty">
+            <div class="empty-code-mark"><span>⌘</span></div>
+            <h3>No file open</h3><p>Select a file in the explorer<br>to view or edit its contents.</p>
+            <button class="secondary" id="editor-find">Find a file <kbd>Ctrl P</kbd></button>
+          </div>
+          <div id="editor-view" class="editor-view" hidden>
+            <div class="editor-toolbar"><span id="editor-path"></span><button id="editor-attach" class="icon-button small" title="Add file to prompt" aria-label="Add file to prompt">⊕</button><button id="editor-reload" class="icon-button small" title="Reload file" aria-label="Reload file">↻</button><button id="editor-save" class="secondary small-button" title="Save file (Ctrl+S)">Save</button></div>
+            <div id="editor-notice" class="editor-notice" hidden></div>
+            <div class="editor-surface" id="editor-surface">
+              <div id="line-numbers" class="line-numbers"></div>
+              <div class="code-layer"><pre id="highlight" aria-hidden="true"></pre><textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="Code editor"></textarea></div>
+            </div>
+            <pre id="diff-view" class="diff-view" hidden></pre>
+            <div class="editor-footer"><span id="editor-language">Plain text</span><span id="cursor-position">Ln 1, Col 1</span><span>UTF-8</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="terminal" id="terminal">
+        <div class="terminal-heading"><button id="terminal-toggle" class="terminal-label"><span id="terminal-chevron">⌄</span> <span>TERMINAL</span></button><div class="terminal-actions"><span id="terminal-shell" class="muted">Shell</span><button class="icon-button small" id="terminal-clear" title="Clear terminal" aria-label="Clear terminal">⌫</button><button id="terminal-stop" class="icon-button small" title="Stop command" aria-label="Stop command">■</button></div></div>
+        <div class="terminal-body"><pre id="terminal-output" class="terminal-output"></pre><form id="terminal-form" class="terminal-input"><span class="terminal-prompt">›</span><input id="terminal-command" spellcheck="false" autocomplete="off" placeholder="Run a command in this workspace…" aria-label="Terminal command"><button type="submit" aria-label="Run command">↵</button></form></div>
+      </div>
+    </section>
+  </main>
+  <footer class="statusbar"><div><span class="status-symbol">◈</span><span id="status-workspace">Local workspace</span><span class="status-separator"></span><span id="status-branch">No Git</span></div><div><span id="status-agent">Auggie disconnected</span><span class="status-separator"></span><span>ACP</span><span class="status-separator"></span><span id="status-server"><span class="local-dot"></span> IDE ready</span></div></footer>
+  <dialog id="workspace-dialog"><form id="workspace-form"><div class="dialog-heading"><h2>Open a workspace</h2><button type="button" class="icon-button dialog-close" aria-label="Close">×</button></div><label>Local folder path<span class="path-picker"><input id="workspace-path" required placeholder="D:\projects\my-app"><button type="button" id="browse-workspace" class="secondary" hidden>Browse…</button></span></label><label>Agent working directory <span class="muted">(optional, for WSL)</span><input id="workspace-agent-path" placeholder="/mnt/d/projects/my-app"></label><p>You'll be able to browse and edit this folder, run commands, and work with Auggie.</p><div class="dialog-actions"><button type="button" class="secondary dialog-close">Cancel</button><button type="submit" class="primary">Open workspace</button></div></form></dialog>
+  <dialog id="settings-dialog"><form id="settings-form"><div class="dialog-heading"><h2>Settings</h2><button type="button" class="icon-button dialog-close" aria-label="Close">×</button></div><h3>Auggie CLI</h3><p>Configure how the IDE starts the Auggie Agent Client Protocol process. Log in through your installed CLI first.</p><label>Executable<input id="cli-command" required placeholder="auggie"></label><label>Arguments (JSON array)<input id="cli-args" required placeholder='["--acp"]'></label><div class="settings-help"><span>Native launcher</span><code>auggie --acp</code><span>WSL launcher</span><code>wsl.exe -- auggie --acp</code></div><p class="muted">For WSL, enter the matching Linux folder as the agent working directory when opening a workspace.</p><div class="dialog-actions"><button type="button" class="secondary dialog-close">Cancel</button><button type="submit" class="primary">Save settings</button></div></form></dialog>
+  <dialog id="quick-dialog"><div class="dialog-heading"><h2 id="quick-title">Find a file</h2><button type="button" class="icon-button dialog-close" aria-label="Close">×</button></div><input id="quick-query" placeholder="Type a file name…" autocomplete="off" aria-label="File name"><div id="quick-results" class="quick-results"></div></dialog>
+  <dialog id="file-actions-dialog"><div class="dialog-heading"><h2 id="file-action-title">File actions</h2><button type="button" class="icon-button dialog-close" aria-label="Close">×</button></div><p id="file-action-path"></p><div class="file-action-menu"><button class="secondary" id="file-action-attach">⊕ Add to prompt</button><button class="secondary" id="file-action-rename">✎ Rename</button><button class="secondary danger" id="file-action-delete">× Delete</button></div></dialog>
+  <div id="toast" role="status" class="toast" hidden></div>
+</body>
+</html>

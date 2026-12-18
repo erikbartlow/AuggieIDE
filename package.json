@@ -1,0 +1,12 @@
+{
+  "name": "auggie-ide",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local agent-driven development environment for Auggie CLI",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/integration.js"
+  },
+  "engines": { "node": ">=14" },
+  "license": "GPL-3.0-only"
+}
