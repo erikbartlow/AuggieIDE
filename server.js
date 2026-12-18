@@ -7,24 +7,28 @@ const crypto = require('crypto');
 const AcpClient = require('./lib/acp');
 const workspace = require('./lib/workspace');
 const { shell, stop } = require('./lib/processes');
+const { resolveLauncher } = require('./lib/launcher');
 
 const dataDir = path.resolve(process.env.AUGGIE_IDE_DATA || path.join(__dirname, '.auggie-ide'));
 const dataFile = path.join(dataDir, 'state.json');
 const publicDir = path.join(__dirname, 'public');
 const id = () => crypto.randomBytes(12).toString('hex');
 const now = () => new Date().toISOString();
-const defaultSettings = { command: process.env.AUGGIE_COMMAND || 'auggie', args: ['--acp'] };
+const defaultSettings = { command: process.env.AUGGIE_COMMAND || 'auggie', args: ['--acp'], autoConnect: true };
 const clients = new Map();
+const connectionAttempts = new Map();
 const terminals = new Map();
 const watchers = new Set();
 let state = { settings: defaultSettings, workspaces: [], sessions: [] };
 try { state = { ...state, ...JSON.parse(fs.readFileSync(dataFile, 'utf8')) }; }
 catch (error) { if (error.code !== 'ENOENT') throw error; }
+state.settings = { ...defaultSettings, ...state.settings };
 for (const session of state.sessions) {
   session.status = 'idle';
   session.connected = false;
   session.permissions = [];
   session.config = {};
+  session.cliAvailable = null;
 }
 let publishTimer;
 let saveTimer;
@@ -128,7 +132,7 @@ function handleUpdate(session, update, replay) {
   changed();
 }
 
-async function connect(session) {
+async function connect(session, automatic = false) {
   const existing = clients.get(session.id);
   if (existing && existing.ready) return existing.ready;
   const project = findWorkspace(session.workspaceId);
@@ -136,11 +140,25 @@ async function connect(session) {
   session.error = null;
   session.log = '';
   session.config = {};
+  session.cliAvailable = null;
+  const attempt = { cancelled: false };
+  connectionAttempts.set(session.id, attempt);
   changed();
   let replay = false;
   let client;
   try {
-    client = new AcpClient(state.settings, project.root, {
+    const launcher = await resolveLauncher(state.settings, project);
+    if (attempt.cancelled) throw new Error('Connection cancelled.');
+    if (!launcher) {
+      session.cliAvailable = false;
+      session.status = 'idle';
+      changed();
+      if (automatic) return null;
+      throw new Error('Auggie CLI was not found. Install Auggie or configure its executable in Settings.');
+    }
+    session.cliAvailable = true;
+    session.cliSource = launcher.source;
+    client = new AcpClient(launcher, project.root, {
       update: ({ update }) => handleUpdate(session, update, replay),
       log: text => { session.log = ((session.log || '') + text).slice(-16000); changed(); },
       permission: (key, params) => {
@@ -161,12 +179,13 @@ async function connect(session) {
     });
     clients.set(session.id, client);
     client.ready = (async () => {
-      const info = await client.initialize(!project.agentCwd);
+      const info = await client.initialize(!launcher.agentCwd && launcher.source !== 'WSL');
       session.agentInfo = info.agentInfo || { name: 'Auggie' };
       session.authMethods = info.authMethods || [];
-      const params = { cwd: project.agentCwd || project.root, mcpServers: [] };
+      const params = { cwd: launcher.agentCwd || project.root, mcpServers: [] };
+      const agentLocation = launcher.source + ':' + params.cwd;
       let result;
-      if (session.agentId && info.agentCapabilities && info.agentCapabilities.loadSession) {
+      if (session.agentId && (!session.agentLocation || session.agentLocation === agentLocation) && info.agentCapabilities && info.agentCapabilities.loadSession) {
         replay = true;
         try { result = await client.request('session/load', { ...params, sessionId: session.agentId }); }
         finally { replay = false; }
@@ -174,11 +193,12 @@ async function connect(session) {
         result = await client.request('session/new', params);
         if (session.agentId && session.entries.some(entry => entry.kind === 'user')) {
           session.needsContext = true;
-          event(session, { kind: 'info', text: 'This CLI does not support loading previous sessions. Your next prompt will include the recent conversation as context.' });
+          event(session, { kind: 'info', text: 'The previous ACP session cannot be loaded with the current connection. Your next prompt will include the recent conversation as context.' });
         }
         session.agentId = result.sessionId;
       }
       if (!session.agentId) throw new Error('Auggie did not provide a session ID.');
+      session.agentLocation = agentLocation;
       configFrom(session, result);
       session.connected = true;
       session.status = 'idle';
@@ -189,16 +209,27 @@ async function connect(session) {
   } catch (error) {
     if (client) client.close();
     session.status = 'idle';
-    session.error = error.message;
+    session.error = attempt.cancelled && automatic ? null : error.message;
     changed();
     throw error;
+  } finally {
+    if (connectionAttempts.get(session.id) === attempt) connectionAttempts.delete(session.id);
   }
 }
 
 function cancel(session) {
   const client = clients.get(session.id);
+  if (session.status === 'connecting') {
+    const attempt = connectionAttempts.get(session.id);
+    if (attempt) attempt.cancelled = true;
+    if (client) client.close();
+    else {
+      session.status = 'cancelling';
+      changed();
+    }
+    return;
+  }
   if (!client) return;
-  if (session.status === 'connecting') { client.close(); return; }
   if (session.status !== 'running' && session.status !== 'cancelling') return;
   session.status = 'cancelling';
   client.notify('session/cancel', { sessionId: session.agentId });
@@ -327,8 +358,14 @@ async function api(request, response, url) {
   if (route === '/api/workspace/open') return json(response, await openWorkspace(body.root, body.agentCwd));
   if (route === '/api/settings') {
     if (typeof body.command !== 'string' || !body.command.trim() || !Array.isArray(body.args) || body.args.some(arg => typeof arg !== 'string')) throw new Error('Enter a CLI executable and an array of arguments.');
-    if ([...clients.keys()].length) throw new Error('Disconnect active sessions before changing the CLI launcher.');
-    state.settings = { command: body.command.trim(), args: body.args };
+    if (body.autoConnect !== undefined && typeof body.autoConnect !== 'boolean') throw new Error('Auto-connect must be a boolean.');
+    const command = body.command.trim();
+    const changedLauncher = command !== state.settings.command || JSON.stringify(body.args) !== JSON.stringify(state.settings.args);
+    if (changedLauncher && (clients.size || connectionAttempts.size)) throw new Error('Disconnect active sessions before changing the CLI launcher.');
+    state.settings = { command, args: body.args, autoConnect: body.autoConnect ?? state.settings.autoConnect };
+    if (changedLauncher) {
+      for (const session of state.sessions) session.cliAvailable = null;
+    }
     changed(); return json(response, state.settings);
   }
   if (route.startsWith('/api/session/')) {
@@ -336,8 +373,9 @@ async function api(request, response, url) {
     const session = findSession(body.id);
     switch (route) {
       case '/api/session/connect':
+        if (body.automatic === true && (!state.settings.autoConnect || session.status !== 'idle' || session.connected)) break;
         if (session.status !== 'idle') throw new Error('The session is busy.');
-        connect(session).catch(() => {}); break;
+        connect(session, body.automatic === true).catch(() => {}); break;
       case '/api/session/disconnect':
         if (clients.has(session.id)) clients.get(session.id).close();
         session.error = null; break;

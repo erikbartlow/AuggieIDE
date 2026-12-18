@@ -27,6 +27,7 @@ let lastStatus;
 let lastFileChange;
 let lastProject;
 let sending = false;
+const autoConnectAttempted = new Set();
 let commandHistory = [];
 let historyPosition = 0;
 let actionFile;
@@ -137,12 +138,12 @@ function renderState() {
   setHtml('sessions', sessions.length ? sessions.map(record => '<button class="session-item ' + (record.id === sessionId ? 'active' : '') + '" data-session="' + esc(record.id) + '" title="' + esc(record.title) + '"><span class="side-icon">▱</span><span class="item-label">' + esc(record.title) + '</span>' + (record.status !== 'idle' ? '<span class="running-dot"></span>' : '<span class="session-time">' + esc(timeLabel(record.updatedAt)) + '</span>') + '</button>').join('') : '<div class="empty-small">No sessions found</div>');
   const busy = current && current.status !== 'idle';
   $('connection').className = 'connection' + (current?.connected ? ' connected' : '') + (busy ? ' busy' : '');
-  $('connection-text').textContent = current?.status === 'connecting' ? 'Connecting…' : current?.connected ? 'Auggie connected' : 'Connect Auggie';
+  $('connection-text').textContent = current?.status === 'connecting' ? 'Connecting…' : current?.connected ? 'Auggie connected' : current?.cliAvailable === false ? 'Auggie CLI unavailable' : 'Connect Auggie';
   $('connection').title = current?.connected ? 'Disconnect this Auggie session' : 'Start the configured Auggie CLI';
   $('status-agent').textContent = current?.connected ? 'Auggie connected' : 'Auggie disconnected';
   const usage = current?.usage;
   const context = usage?.size ? ' · ' + Math.round(usage.used / usage.size * 100) + '% context' : '';
-  $('composer-status').textContent = (busy ? (current.status === 'cancelling' ? 'Stopping Auggie…' : 'Auggie is working') : current?.connected ? 'Ready' : 'Local workspace') + context;
+  $('composer-status').textContent = (busy ? (current.status === 'cancelling' ? 'Stopping Auggie…' : 'Auggie is working') : current?.connected ? (current.cliSource === 'WSL' ? 'Ready · WSL' : 'Ready') : current?.cliAvailable === false ? 'Install or configure Auggie' : 'Local workspace') + context;
   $('composer-status').title = usage?.size ? usage.used.toLocaleString() + ' / ' + usage.size.toLocaleString() + ' tokens' : '';
   $('send').disabled = busy || sending || !$('prompt').value.trim();
   $('stop-agent').hidden = !busy;
@@ -161,6 +162,15 @@ function renderState() {
   }
   lastStatus = current?.status;
   lastFileChange = current?.lastFileChange?.time;
+  if (current && state.settings.autoConnect !== false && !window.auggieHostOpeningWorkspace && !autoConnectAttempted.has(current.id)) {
+    autoConnectAttempted.add(current.id);
+    if (!current.connected && current.status === 'idle') {
+      api('session/connect', { id: current.id, automatic: true }).catch(error => {
+        autoConnectAttempted.delete(current.id);
+        toast(error.message, true);
+      });
+    }
+  }
 }
 
 function inline(text) {
@@ -269,10 +279,11 @@ function renderAttachments() {
   setHtml('attachments', [...attachments].map(file => '<span class="attachment">▤ ' + esc(file) + '<button type="button" data-remove-attachment="' + esc(file) + '" aria-label="Remove attachment">×</button></span>').join(''));
 }
 
-async function createSession() {
+async function createSession(autoConnect = true) {
   const record = await api('session/new', { workspaceId: projectId });
   state = await api('state');
   activateSession(record.id);
+  if (autoConnect === false) autoConnectAttempted.add(record.id);
   renderState();
   $('layout').classList.remove('sidebar-visible');
   $('prompt').focus();
@@ -281,7 +292,7 @@ async function createSession() {
 async function sendPrompt() {
   const text = $('prompt').value.trim();
   if (!text || sending || (session() && session().status !== 'idle')) return;
-  if (!session()) await createSession();
+  if (!session()) await createSession(false);
   sending = true;
   $('send').disabled = true;
   try {
@@ -653,6 +664,7 @@ function renderTerminal() {
 function openSettings() {
   $('cli-command').value = state.settings.command || 'auggie';
   $('cli-args').value = JSON.stringify(state.settings.args || ['--acp']);
+  $('cli-auto-connect').checked = state.settings.autoConnect !== false;
   $('settings-dialog').showModal();
 }
 
@@ -693,7 +705,7 @@ click('toggle-theme', () => {
 click('session-search-toggle', () => { $('session-search').hidden = !$('session-search').hidden; if (!$('session-search').hidden) $('session-search').focus(); else { $('session-search').value = ''; renderState(); } });
 bind('session-search', 'input', renderState);
 click('connection', async () => {
-  if (!session()) await createSession();
+  if (!session()) await createSession(false);
   if (session().connected) { if (session().status !== 'idle' && !confirm('Disconnect a running Auggie session?')) return; await sessionApi('disconnect'); }
   else if (session().status === 'idle') await sessionApi('connect');
 });
@@ -717,8 +729,10 @@ submit('workspace-form', async () => {
   activateProject(data.id);
 });
 submit('settings-form', async () => {
-  await api('settings', { command: $('cli-command').value, args: JSON.parse($('cli-args').value) });
+  state.settings = await api('settings', { command: $('cli-command').value, args: JSON.parse($('cli-args').value), autoConnect: $('cli-auto-connect').checked });
   $('settings-dialog').close(); toast('CLI settings saved');
+  autoConnectAttempted.delete(sessionId);
+  renderState();
 });
 for (const button of document.querySelectorAll('.dialog-close')) button.addEventListener('click', () => button.closest('dialog').close());
 for (const button of document.querySelectorAll('[data-panel]')) button.addEventListener('click', () => selectPanel(button.dataset.panel));
@@ -845,9 +859,14 @@ if (window.chrome?.webview) {
       if (id && !$(id).disabled && !document.querySelector('dialog[open]')) $(id).click();
     },
     async openWorkspace(root) {
-      const data = await api('workspace/open', { root });
-      state = await api('state');
-      activateProject(data.id);
+      try {
+        const data = await api('workspace/open', { root });
+        state = await api('state');
+        activateProject(data.id);
+      } finally {
+        window.auggieHostOpeningWorkspace = false;
+        renderState();
+      }
     },
     closeState() {
       return {

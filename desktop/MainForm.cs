@@ -122,6 +122,8 @@ internal sealed class MainForm : Form
             core.NewWindowRequested += (_, args) => args.Handled = true;
             core.WebMessageReceived += HandleWebMessage;
             core.DownloadStarting += HandleDownload;
+            if (_options.RequestedWorkspace is not null)
+                await core.AddScriptToExecuteOnDocumentCreatedAsync("window.auggieHostOpeningWorkspace = true;");
 
             var loaded = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             EventHandler<CoreWebView2NavigationCompletedEventArgs>? handler = null;

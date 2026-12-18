@@ -48,9 +48,12 @@ internal sealed record DesktopOptions(
         if (!Directory.Exists(initialWorkspace))
             initialWorkspace = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
+        var bundledNode = Path.Combine(AppContext.BaseDirectory, "runtime", "node.exe");
+        var nodeExecutable = Environment.GetEnvironmentVariable("AUGGIE_IDE_NODE")
+                             ?? (File.Exists(bundledNode) ? bundledNode : "node.exe");
+
         return new DesktopOptions(port, backend, Path.GetFullPath(data), Path.GetFullPath(webView),
-            initialWorkspace, requestedWorkspace,
-            Environment.GetEnvironmentVariable("AUGGIE_IDE_NODE") ?? "node.exe");
+            initialWorkspace, requestedWorkspace, nodeExecutable);
     }
 
     private static string? FindSourceDirectory()

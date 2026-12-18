@@ -14,10 +14,12 @@
     <ApplicationIcon>AuggieIDE.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3405.78" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3405.78" GeneratePathProperty="true" />
     <Content Include="..\server.js" Link="backend\server.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\lib\**\*" Link="backend\lib\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\public\**\*" Link="backend\public\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(PkgMicrosoft_Web_WebView2)\LICENSE.txt" Link="licenses\WebView2-LICENSE.txt" CopyToPublishDirectory="PreserveNewest" Condition="Exists('$(PkgMicrosoft_Web_WebView2)\LICENSE.txt')" />
+    <Content Include="$(PkgMicrosoft_Web_WebView2)\NOTICE.txt" Link="licenses\WebView2-NOTICE.txt" CopyToPublishDirectory="PreserveNewest" Condition="Exists('$(PkgMicrosoft_Web_WebView2)\NOTICE.txt')" />
   </ItemGroup>
   <!-- WebView2 references its WPF assembly for all modern .NET projects. The
        WinForms host only uses the Core and WinForms assemblies. -->

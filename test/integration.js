@@ -9,6 +9,7 @@ const { spawn, execFileSync } = require('child_process');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'auggie-ide-test-'));
 const project = path.join(root, 'project');
 const storage = path.join(root, 'state');
+const fakeBin = path.join(root, 'fixture-bin');
 const app = path.resolve(__dirname, '..');
 const hostToken = 'integration-test-host-token';
 let server, port;
@@ -16,8 +17,11 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function start() {
   return new Promise((resolve, reject) => {
+    const env = { ...process.env, PORT: '0', AUGGIE_IDE_DATA: storage, AUGGIE_IDE_WORKSPACE: project, AUGGIE_IDE_SHUTDOWN_TOKEN: hostToken, AUGGIE_COMMAND: 'auggie' };
+    const pathKey = Object.keys(env).find(name => name.toUpperCase() === 'PATH') || 'PATH';
+    env[pathKey] = fakeBin + path.delimiter + (env[pathKey] || '');
     server = spawn(process.execPath, [path.join(app, 'server.js')], {
-      cwd: app, env: { ...process.env, PORT: '0', AUGGIE_IDE_DATA: storage, AUGGIE_IDE_WORKSPACE: project, AUGGIE_IDE_SHUTDOWN_TOKEN: hostToken }, windowsHide: true
+      cwd: app, env, windowsHide: true
     });
     server.stdout.on('data', data => {
       const match = String(data).match(/127\.0\.0\.1:(\d+)/);
@@ -71,6 +75,15 @@ async function shutdown() {
 
 async function main() {
   fs.mkdirSync(project);
+  fs.mkdirSync(fakeBin);
+  if (process.platform === 'win32') {
+    // npm commonly installs a POSIX shim next to its Windows .cmd shim.
+    fs.writeFileSync(path.join(fakeBin, 'auggie'), '#!/bin/sh\nexit 1\n');
+    fs.writeFileSync(path.join(fakeBin, 'auggie.cmd'), '@echo off\r\n"' + process.execPath + '" "' + path.join(__dirname, 'fixture-agent.js') + '" %*\r\n');
+  } else {
+    const quote = value => "'" + value.replace(/'/g, "'\\''") + "'";
+    fs.writeFileSync(path.join(fakeBin, 'auggie'), '#!/bin/sh\nexec ' + quote(process.execPath) + ' ' + quote(path.join(__dirname, 'fixture-agent.js')) + ' "$@"\n', { mode: 0o755 });
+  }
   fs.writeFileSync(path.join(project, 'hello.txt'), 'Hello, é!\n');
   execFileSync('git', ['init', '-q'], { cwd: project });
   await start();
@@ -110,9 +123,15 @@ async function main() {
   await until(state => state.terminals[0] && !state.terminals[0].running && state.terminals[0].output.includes('IDE-terminal-test'));
   console.log('PASS workspace CRUD, search, Git diff/staging, terminal, API boundary');
 
-  await api('settings', { command: process.execPath, args: [path.join(__dirname, 'fixture-agent.js')] });
-  await session('connect');
-  await until(state => state.sessions[0].connected);
+  assert.equal(initial.settings.autoConnect, true);
+  await api('settings', { command: 'auggie', args: ['--acp'], autoConnect: false });
+  await session('connect', { automatic: true });
+  assert.equal((await api('state')).sessions[0].status, 'idle');
+  await api('settings', { command: 'auggie', args: ['--acp'], autoConnect: true });
+  await session('connect', { automatic: true });
+  const autoConnected = await until(state => state.sessions[0].connected && state.sessions[0]);
+  assert.equal(autoConnected.cliSource, 'local');
+  console.log('PASS automatic discovery and connection using an installed CLI launcher on PATH');
   await session('config', { configId: 'mode', value: 'work' });
   assert.equal((await api('state')).sessions[0].config.configOptions[0].currentValue, 'work');
   await session('prompt', { text: 'Edit the file', attachments: ['hello.txt'] });
@@ -132,13 +151,16 @@ async function main() {
   port = undefined;
   await start();
   assert.equal((await api('state')).sessions[0].entries.length, before);
-  await session('connect');
+  await session('connect', { automatic: true });
   const resumed = await until(state => state.sessions[0].connected && state.sessions[0]);
   assert.equal(resumed.entries.length, before);
   await session('disconnect');
   console.log('PASS ACP negotiation, config, streaming, permission, file write, cancellation, persistence and resume');
 
   await api('settings', { command: 'auggie-nonexistent-test-executable', args: ['--acp'] });
+  await session('connect', { automatic: true });
+  const unavailable = await until(state => state.sessions[0].status === 'idle' && state.sessions[0].cliAvailable === false && state.sessions[0]);
+  assert.equal(unavailable.error, null);
   await session('connect');
   await until(state => state.sessions[0].status === 'idle' && state.sessions[0].error);
   console.log('PASS missing CLI recovery');

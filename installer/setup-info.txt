@@ -1,0 +1,9 @@
+Auggie IDE for Windows
+
+Setup installs the Windows desktop workbench, its local backend, a private Node.js runtime, and the .NET desktop runtime. It also creates a Start menu shortcut, with an optional desktop shortcut.
+
+Microsoft Edge WebView2 Runtime is required. Setup installs it automatically if it is missing; this step needs an internet connection.
+
+Install and authenticate the Auggie CLI separately for AI-assisted coding. Git is optional for working with source control.
+
+Your workspaces, session history, and WebView2 profile are stored separately from the installed application files. Uninstalling Auggie IDE preserves that data.

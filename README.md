@@ -9,10 +9,23 @@ Auggie IDE is a local development workbench for the Auggie CLI. It brings agent-
 | Node.js | Node.js 20 or later recommended for the current Auggie CLI. The IDE backend supports Node.js 14 or later. |
 | Auggie CLI | Installed and authenticated for AI-assisted coding. |
 | Git | For source control features and integration tests. |
-| Windows desktop | Windows, .NET 10 Desktop Runtime, and Microsoft Edge WebView2 Runtime. |
+| Windows desktop installer | Windows 10 (22H2) or Windows 11, x64. Setup includes .NET and the IDE's Node.js runtime, and installs WebView2 if needed. |
+| Running a framework-dependent desktop build | .NET 10 Desktop Runtime, Node.js, and Microsoft Edge WebView2 Runtime. |
 | Desktop development | .NET 10 SDK or a compatible Visual Studio installation. |
 
 ## Windows desktop application
+
+### Install Auggie IDE
+
+Run `AuggieIDE-Setup-<version>-x64.exe` from the installer artifacts directory or a published release.
+
+The installer includes the self-contained .NET desktop application and a private Node.js runtime for the local backend. It installs the Microsoft Edge WebView2 Runtime when missing; that step requires an internet connection. Install and authenticate the Auggie CLI separately to use agent sessions.
+
+Setup installs per user by default in `%LOCALAPPDATA%\Programs\CodedThought\AuggieIDE`, with a Start menu shortcut and an optional desktop shortcut. Launch **Auggie IDE** from the Start menu after installation.
+
+To remove the desktop application, select **Auggie IDE** in Windows Installed Apps. Project files, saved sessions, and the WebView2 profile are stored separately from the installed application.
+
+### Run from source
 
 From PowerShell, run:
 
@@ -45,6 +58,18 @@ dotnet publish desktop\AuggieIDE.WinForms.csproj -c Release --self-contained fal
 
 Published files are in `desktop/bin/Release/net10.0-windows/publish/`. Distribute the complete publish folder, including its `backend` and `runtimes` directories. Node.js and the WebView2 Runtime are installed separately. The desktop host uses the [Microsoft WebView2 WinForms SDK](https://learn.microsoft.com/en-us/microsoft-edge/webview2/get-started/winforms).
 
+### Build the Windows installer
+
+Install [Inno Setup 6.7 or newer](https://jrsoftware.org/inno-setup/downloads) and the .NET 10 SDK. From the repository root, run:
+
+```powershell
+.\installer\Build-Installer.ps1
+```
+
+For a compiler in a nonstandard directory, specify `-InnoCompiler "C:\path\to\ISCC.exe"` or set `INNO_SETUP_COMPILER`.
+
+The build publishes a self-contained x64 desktop application, verifies its private Node.js runtime and Microsoft WebView2 bootstrapper, and outputs the setup executable and SHA-256 checksum in `installer/artifacts/`. Cached installer dependencies are kept in `.auggie-ide/installer-cache/`. The first build requires internet access for any missing runtime packages and installer dependencies.
+
 ## Browser version
 
 The IDE server has no npm dependencies.
@@ -64,16 +89,18 @@ npm install -g @augmentcode/auggie
 auggie auth login
 ```
 
-Open **Settings** in the IDE and check the launcher configuration:
+When the IDE opens a session, it automatically discovers the installed Auggie CLI on the system path or in common user npm installation locations and connects over ACP. If a native Windows CLI is unavailable, it also checks the default WSL distribution. The agent uses the existing CLI login and configuration on the machine.
+
+To use a custom installation or turn off automatic connection, open **Settings**:
 
 | Setting | Native installation | WSL installation |
 | --- | --- | --- |
 | Executable | `auggie` | `wsl.exe` |
 | Arguments | `["--acp"]` | `["--", "auggie", "--acp"]` |
 
-An absolute executable path is also supported. For WSL, open the Windows project path and supply the corresponding Linux directory in the optional agent working directory field. For example, `D:\Projects\app` maps to `/mnt/d/Projects/app`.
+An absolute executable path is also supported. For the default WSL launcher the IDE maps Windows folders automatically. For a custom WSL distribution, supply the corresponding Linux directory in the optional agent working directory field when opening the workspace. For example, `D:\Projects\app` maps to `/mnt/d/Projects/app`.
 
-Select **New session** and **Connect Auggie**, or send your first prompt. Auggie handles authentication, indexing, model access, and agent-side tool permissions using the CLI's own configuration. The workbench lets you inspect files, attach context, review code changes, and run commands during the conversation.
+Once connected, select **New session** or send a prompt. If automatic connection is disabled or the CLI was unavailable at startup, use **Connect Auggie** to connect manually. Auggie handles authentication, indexing, model access, and agent-side tool permissions using the CLI's own configuration. The workbench lets you inspect files, attach context, review code changes, and run commands during the conversation.
 
 Documentation: [Auggie ACP mode](https://docs.augmentcode.com/cli/acp/agent), [installation](https://docs.augmentcode.com/cli/setup-auggie/install-auggie-cli), [authentication](https://docs.augmentcode.com/cli/setup-auggie/authentication).
 
@@ -106,6 +133,7 @@ flowchart LR
 | [server.js](server.js) | Local HTTP API, session persistence, streaming updates, and command console. |
 | [lib/](lib/) | ACP client, workspace operations, Git commands, and process management. |
 | [test/](test/) | Integration tests and an ACP protocol fixture. |
+| [installer/](installer/) | Windows Setup definition, assets, and reproducible installer build script. |
 | [Start-AuggieIDE.ps1](Start-AuggieIDE.ps1) | Windows launcher for desktop and browser modes. |
 
 ## Shortcuts

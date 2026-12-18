@@ -350,3 +350,5 @@ MigrationBackup/
 
 # Auggie IDE local sessions and caches
 .auggie-ide/
+installer/.build/
+installer/artifacts/
