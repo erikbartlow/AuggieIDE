@@ -17,7 +17,7 @@ Auggie IDE is a local development workbench for the Auggie CLI. It brings agent-
 
 ### Install Auggie IDE
 
-Run `AuggieIDE-Setup-<version>-x64.exe` from the installer artifacts directory or a published release.
+Download and run [AuggieIDE-Setup-1.0.0-x64.exe](installer/artifacts/AuggieIDE-Setup-1.0.0-x64.exe). The [SHA-256 checksum](installer/artifacts/AuggieIDE-Setup-1.0.0-x64.exe.sha256) is available alongside the installer.
 
 The installer includes the self-contained .NET desktop application and a private Node.js runtime for the local backend. It installs the Microsoft Edge WebView2 Runtime when missing; that step requires an internet connection. Install and authenticate the Auggie CLI separately to use agent sessions.
 

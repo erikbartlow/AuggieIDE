@@ -351,4 +351,7 @@ MigrationBackup/
 # Auggie IDE local sessions and caches
 .auggie-ide/
 installer/.build/
-installer/artifacts/
+!installer/artifacts/
+installer/artifacts/*
+!installer/artifacts/AuggieIDE-Setup-*-x64.exe
+!installer/artifacts/AuggieIDE-Setup-*-x64.exe.sha256
